@@ -123,7 +123,7 @@ class MiniFileShareApp:
     self.root.resizable(False, False)
 
     self.port = 8080
-    self.shared_dir = os.path.join(os.path.expanduser("~"), "Downloads")
+    self.shared_dir = None  # Start with no folder selected on every launch.
     self.server = None
     self.is_running = False
 
@@ -143,10 +143,10 @@ class MiniFileShareApp:
         fg="#a1a1aa",
     ).pack()
 
-    # Show choosing Path
+    # Show currently selected folder path
     self.dir_label = tk.Label(
         root,
-        text=f"Folder:  Path  ",
+        text="Folder: Not selected",
         font=("Segoe UI", 8),
         bg="#27272a",
         fg="#e4e4e7",
@@ -199,16 +199,33 @@ class MiniFileShareApp:
     )
     self.toggle_btn.pack(pady=12, padx=25, fill="x", ipady=6)
 
+    # Clear the selected folder and stop the server when the window closes.
+    self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+  def on_close(self):
+    """Stop sharing and clear the selected folder before exiting."""
+    if self.server:
+      self.server.shutdown()
+      self.server.server_close()
+      self.server = None
+    self.shared_dir = None
+    self.root.destroy()
+
   def choose_folder(self):
+    """Open a folder picker dialog to choose the folder to share."""
     if self.is_running:
       messagebox.showwarning(
           "Warning", "Please Stop Sharing File before Change Path"
       )
-      return
-    folder = filedialog.askdirectory(initialdir=self.shared_dir)
+      return False
+    folder = filedialog.askdirectory(
+        title="Select a folder to share", parent=self.root
+    )
     if folder:
       self.shared_dir = folder
       self.dir_label.config(text=f"Folder: {self.shared_dir}")
+      return True
+    return False
 
   def generate_qr(self, url):
     qr = qrcode.QRCode(box_size=5, border=2)
@@ -223,6 +240,19 @@ class MiniFileShareApp:
 
   def toggle_server(self):
     if not self.is_running:
+      # Require the user to choose a folder before sharing can start.
+      if not self.shared_dir:
+        self.choose_folder()
+      if not self.shared_dir or not os.path.isdir(self.shared_dir):
+        self.shared_dir = None
+        self.dir_label.config(text="Folder: Not selected")
+        messagebox.showwarning(
+            "No Folder Selected",
+            "Please select a folder before sharing.",
+            parent=self.root,
+        )
+        return
+
       ip = get_local_ip()
       url = f"http://{ip}:{self.port}"
       handler = partial(CustomShareHandler, directory=self.shared_dir)
@@ -242,6 +272,9 @@ class MiniFileShareApp:
       if self.server:
         self.server.shutdown()
         self.server.server_close()
+      # Clear the selected folder when sharing stops.
+      self.shared_dir = None
+      self.dir_label.config(text="Folder: Not selected")
       self.is_running = False
       self.url_var.set("File Share Stoped")
       self.qr_label.config(image="")
@@ -251,4 +284,7 @@ class MiniFileShareApp:
 if __name__ == "__main__":
   root = tk.Tk()
   app = MiniFileShareApp(root)
-  root.mainloop()
+  try:
+    root.mainloop()
+  finally:
+    app.shared_dir = None
